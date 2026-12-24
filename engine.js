@@ -33,7 +33,7 @@
     dialogueSpeed: 1.65,      // Speed during dialogue / calm scenes (1.2 - 2.5)
     sensitivity: 'normal',    // 'low' | 'normal' | 'high'
     calmHoldSec: 5.5,         // Media seconds of sustained calm before ramping back up to dialogue speed
-    actionAttackSec: 0.75,    // Media seconds of action signal before dropping to 1.0x
+    actionAttackSec: 1.25,    // Media seconds of sustained action signal before dropping to 1.0x
     smoothSpeedRamp: true     // Smoothly ramp playbackRate instead of instant jump
   };
 
@@ -89,9 +89,9 @@
   };
 
   const SENSITIVITY_MAP = {
-    low:    { enter: 0.54, exit: 0.40 },
-    normal: { enter: 0.46, exit: 0.34 },
-    high:   { enter: 0.38, exit: 0.27 }
+    low:    { enter: 0.58, exit: 0.42 },
+    normal: { enter: 0.50, exit: 0.35 },
+    high:   { enter: 0.42, exit: 0.28 }
   };
 
   // Precomputed perceptual-luma LUT: lifts dark-scene motion contrast while suppressing 0..3 compression floor
@@ -157,7 +157,9 @@
       this.prevPerceptual = null;
       this.prevRoiRows = 0;
       this.prevHist16 = null;
-      this.cutTimes = [];
+      this.lastCutTime = -99;
+      this.cutEvents = [];      // { t, w } weighted cut events (reverse-shot dialogue cuts discounted)
+      this.shotHists = [];      // last 4 shot histograms for ABAB reverse-shot detection
 
       // Smoothed feature EMAs
       this.motionEma = 0;
@@ -210,7 +212,9 @@
       this.prevMediaTime = null;
       this.prevPerceptual = null;
       this.prevHist16 = null;
-      this.cutTimes = [];
+      this.lastCutTime = -99;
+      this.cutEvents = [];
+      this.shotHists = [];
       this.actionTimer = 0;
       this.calmTimer = 0;
     }
@@ -396,9 +400,10 @@
         this.curSaturate = 1.0;
       }
 
-      // 4. Visual Motion & Shot-Cut Detection (media-time normalized!)
+      // 4. Visual Motion & Shot-Cut Detection (media-time normalized, intra-shot motion isolated from cut spikes!)
       let instMad = 0;
       let instActPx = 0;
+      let isCut = false;
       if (!isSeek && this.prevPerceptual && this.prevRoiRows === roiRows) {
         let diffSum = 0;
         let activeCount = 0;
@@ -421,49 +426,83 @@
         hDist *= 0.5;
 
         // Shot cut detection in perceptual-luma space
-        if ((hDist > 0.22 && instMad > 18.0) || (instMad > 34.0 && hDist > 0.14)) {
-          this.cutTimes.push(mediaTime);
+        if ((hDist > 0.21 && instMad > 18.0) || (instMad > 32.0 && hDist > 0.14)) {
+          isCut = true;
+          // 0.50s refractory cooldown prevents whip-pans / foreground walk-bys from counting as bursts of cuts
+          if (mediaTime < this.lastCutTime || (mediaTime - this.lastCutTime) >= 0.50) {
+            this.lastCutTime = mediaTime;
+            // Detect ABAB shot/reverse-shot dialogue editing by matching recent 4 shot histograms
+            let isReverseShot = false;
+            for (let s = 0; s < this.shotHists.length; s++) {
+              const sh = this.shotHists[s];
+              let sd = 0;
+              for (let b = 0; b < 16; b++) sd += Math.abs(hist16[b] - sh[b]);
+              if (sd * 0.5 < 0.14) {
+                isReverseShot = true;
+                break;
+              }
+            }
+            this.cutEvents.push({ t: mediaTime, w: isReverseShot ? 0.20 : 1.0 });
+            this.shotHists.push(new Float32Array(hist16));
+            if (this.shotHists.length > 4) this.shotHists.shift();
+          }
         }
       }
       this.prevPerceptual = perceptual;
       this.prevRoiRows = roiRows;
       this.prevHist16 = hist16;
 
-      // Rolling 8s media-time cut window
-      while (this.cutTimes.length > 0 && (mediaTime - this.cutTimes[0]) > 8.0) {
-        this.cutTimes.shift();
+      // Rolling 8s media-time weighted cut window
+      while (this.cutEvents.length > 0 && (mediaTime - this.cutEvents[0].t) > 8.0) {
+        this.cutEvents.shift();
       }
-      const cutsPer10s = this.cutTimes.length * (10.0 / 8.0);
+      let cutWeightSum = 0;
+      for (let i = 0; i < this.cutEvents.length; i++) cutWeightSum += this.cutEvents[i].w;
+      const cutsPer10s = cutWeightSum * (10.0 / 8.0);
 
-      // 5. Audio Auxiliary Features (optional; falls back cleanly to visual-only if inactive)
+      // 5. Audio Auxiliary Features & Intra-Shot Motion EMAs
+      // Exclude shot-cut boundary frames from motionEma/activePxEma so fast dialogue cuts don't masquerade as motion!
       const audioActive = Boolean(this.config.useAudio && audioSample && audioSample.active);
-      const aFast = 1.0 - Math.exp(-dtMedia / 1.5);
-      this.motionEma += (instMad - this.motionEma) * aFast;
-      this.activePxEma += (instActPx - this.activePxEma) * aFast;
+      const aFast = 1.0 - Math.exp(-dtMedia / 1.8);
+      if (!isCut) {
+        this.motionEma += (instMad - this.motionEma) * aFast;
+        this.activePxEma += (instActPx - this.activePxEma) * aFast;
+      }
 
       if (audioActive) {
         this.audioRmsEma += (audioSample.rms - this.audioRmsEma) * aFast;
         this.audioFluxEma += (audioSample.flux - this.audioFluxEma) * aFast;
       }
 
-      // 6. Action Score Fusion (calibrated on BV1GBUpzxE21)
-      const mScore = smoothstep(this.motionEma, 10.0, 28.0);
-      const pScore = smoothstep(this.activePxEma, 0.16, 0.42);
-      const vMotion = 0.55 * mScore + 0.45 * pScore;
-      const cScore = smoothstep(cutsPer10s, 3.0, 9.0);
+      // 6. Action Score Fusion (calibrated on 13 segments of BV1GBUpzxE21 including P22-P24 fast-cut dialogue)
+      const mScore = smoothstep(this.motionEma, 10.5, 22.5);
+      const pScore = smoothstep(this.activePxEma, 0.17, 0.37);
+      const vMotion = 0.50 * mScore + 0.50 * pScore;
+      const cScore = smoothstep(cutsPer10s, 3.8, 9.0);
 
       let rmsDb = -60;
       let actionScore = 0;
       if (audioActive) {
         rmsDb = 20.0 * Math.log10(this.audioRmsEma + 1e-6);
-        const aRms = smoothstep(rmsDb, -25.0, -17.5);
+        const aRms = smoothstep(rmsDb, -26.5, -18.5);
         const aFlx = smoothstep(this.audioFluxEma, 0.065, 0.16);
-        const aScore = 0.5 * aRms + 0.5 * aFlx;
-        // Corroborate motion with cut rate OR audio energy so slow quiet camera pans in bars stay Dialogue!
-        const corroborated = vMotion * (0.45 + 0.55 * Math.max(cScore, aScore));
-        actionScore = Math.max(corroborated, 0.40 * vMotion + 0.30 * cScore + 0.30 * aScore);
+        const aScore = 0.55 * aRms + 0.45 * aFlx;
+        // Dampen visual-only walking/cuts when audio confirms quiet dialogue (<-28 dB)
+        const quietGate = 0.40 + 0.60 * smoothstep(rmsDb, -30.5, -24.0);
+        const visualCorrob = clamp(
+          (0.55 * vMotion + 0.45 * cScore) * (0.55 + 0.45 * Math.min(vMotion, cScore) * 2.0),
+          0,
+          1
+        );
+        const visualPart = visualCorrob * quietGate;
+        const fused = 0.40 * vMotion + 0.25 * cScore + 0.35 * aScore;
+        const visPresence = smoothstep(Math.max(vMotion, cScore * 0.9), 0.18, 0.48);
+        actionScore = clamp(Math.max(visualPart, fused * (0.38 + 0.62 * visPresence)), 0, 1);
       } else {
-        actionScore = 0.55 * vMotion + 0.45 * cScore;
+        // Visual-only fallback: require synergistic intra-shot motion AND non-reverse-shot editing pace
+        // Smooth camera pans (high motion, ~0 cuts) and talking-head cuts (high cuts, low intra-shot motion) both stay low
+        const both = Math.sqrt(vMotion * cScore);
+        actionScore = clamp(0.32 * vMotion + 0.18 * cScore + 0.50 * both, 0, 1);
       }
       this.actionScore = actionScore;
 

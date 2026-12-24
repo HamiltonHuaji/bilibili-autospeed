@@ -354,7 +354,9 @@
         const s = this.audioTimeBuf[i];
         sumSq += s * s;
       }
-      const rms = Math.sqrt(sumSq / this.audioTimeBuf.length);
+      // Normalize out Bilibili's player volume slider (captureStream scales audio by video.volume)
+      const volScale = Math.max(0.08, (this.video && typeof this.video.volume === 'number') ? this.video.volume : 1.0);
+      const rms = Math.sqrt(sumSq / this.audioTimeBuf.length) / volScale;
 
       if (rms < 1e-5) {
         this.audioSilentStreak++;
@@ -371,7 +373,7 @@
       let fluxSum = 0;
       for (let k = 0; k < bins; k++) {
         const db = this.audioFreqBuf[k];
-        const mag = db > -110 ? Math.pow(10, db / 20) : 0;
+        const mag = db > -110 ? Math.pow(10, db / 20) / volScale : 0;
         curMag[k] = mag;
         if (this.prevAudioMag) {
           const diff = mag - this.prevAudioMag[k];
