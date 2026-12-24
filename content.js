@@ -544,7 +544,7 @@
           this.updateHud();
           return;
         }
-        this.togglePanel();
+        this.togglePanel(undefined, hud);
       });
 
       this.playerContainer.appendChild(hud);
@@ -565,7 +565,7 @@
       btn.title = 'BiliCinema Auto — 自动调亮 & 智能变速 (Alt+A 开关)';
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.togglePanel();
+        this.togglePanel(undefined, btn);
       });
 
       // Insert right beside Bilibili's own playback rate / quality controls
@@ -578,9 +578,19 @@
       this.ctrlBtnEl = btn;
     }
 
+    getPanelHost() {
+      return document.fullscreenElement || document.webkitFullscreenElement || document.body || document.documentElement;
+    }
+
     ensurePanel() {
-      if (!this.playerContainer) return;
-      if (this.panelEl && this.playerContainer.contains(this.panelEl)) return;
+      const host = this.getPanelHost();
+      if (!host) return;
+      if (this.panelEl) {
+        if (this.panelEl.parentElement !== host) {
+          host.appendChild(this.panelEl);
+        }
+        return;
+      }
 
       const panel = document.createElement('div');
       panel.className = 'bili-cinema-panel';
@@ -606,36 +616,40 @@
             ${Object.entries(PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}
           </select>
         </div>
-        <div class="bc-panel-row">
-          <span>文戏倍速 <strong data-val="dialogueSpeed">1.65×</strong></span>
-          <input type="range" min="1.2" max="2.5" step="0.05" data-key="dialogueSpeed">
+        <div class="bc-panel-grid">
+          <div class="bc-panel-row">
+            <span>文戏倍速 <strong data-val="dialogueSpeed">1.65×</strong></span>
+            <input type="range" min="1.2" max="2.5" step="0.05" data-key="dialogueSpeed">
+          </div>
+          <div class="bc-panel-row">
+            <span>动作戏倍速 <strong data-val="actionSpeed">1.00×</strong></span>
+            <input type="range" min="0.75" max="1.25" step="0.05" data-key="actionSpeed">
+          </div>
+          <div class="bc-panel-row">
+            <span>目标亮度 <strong data-val="targetLuma">84</strong></span>
+            <input type="range" min="50" max="115" step="2" data-key="targetLuma">
+          </div>
+          <div class="bc-panel-row">
+            <span>暗部上限 <strong data-val="maxGamma">1.65</strong></span>
+            <input type="range" min="1.1" max="2.0" step="0.05" data-key="maxGamma">
+          </div>
         </div>
-        <div class="bc-panel-row">
-          <span>动作戏倍速 <strong data-val="actionSpeed">1.00×</strong></span>
-          <input type="range" min="0.75" max="1.25" step="0.05" data-key="actionSpeed">
-        </div>
-        <div class="bc-panel-row">
-          <span>目标亮度 <strong data-val="targetLuma">84</strong></span>
-          <input type="range" min="50" max="115" step="2" data-key="targetLuma">
-        </div>
-        <div class="bc-panel-row">
-          <span>暗部提亮上限 <strong data-val="maxGamma">1.65</strong></span>
-          <input type="range" min="1.1" max="2.0" step="0.05" data-key="maxGamma">
-        </div>
-        <div class="bc-panel-row">
-          <span>调亮模式</span>
-          <select data-key="brightnessMode">
-            <option value="cinema">影院暗部提亮 (Gamma+亮度)</option>
-            <option value="native">纯亮度 (B站原生滤镜风格)</option>
-          </select>
-        </div>
-        <div class="bc-panel-row">
-          <span>动作灵敏度</span>
-          <select data-key="sensitivity">
-            <option value="low">低（更稳，少降速）</option>
-            <option value="normal">标准（雷神1校准）</option>
-            <option value="high">高（更敏感，快降速）</option>
-          </select>
+        <div class="bc-panel-grid">
+          <div class="bc-panel-row">
+            <span>调亮模式</span>
+            <select data-key="brightnessMode">
+              <option value="cinema">影院暗部提亮</option>
+              <option value="native">纯亮度 (B站风格)</option>
+            </select>
+          </div>
+          <div class="bc-panel-row">
+            <span>动作灵敏度</span>
+            <select data-key="sensitivity">
+              <option value="low">低（更稳）</option>
+              <option value="normal">标准（推荐）</option>
+              <option value="high">高（更敏感）</option>
+            </select>
+          </div>
         </div>
         <div class="bc-panel-meter">
           <div class="bc-meter-head">
@@ -645,10 +659,11 @@
           <div class="bc-meter-track"><div class="bc-meter-fill"></div></div>
           <div class="bc-meter-sub">原画亮度 Y: 0 · Gamma 1.00 · 亮度 100%</div>
         </div>
-        <div class="bc-panel-hint">快捷键：Alt+A 总开关 · Alt+B 亮度 · Alt+S 倍速 · Alt+C 原画对比 · Alt+H 胶囊</div>
+        <div class="bc-panel-hint">Alt+A 开关 · Alt+B 亮度 · Alt+S 倍速 · Alt+C 原画对比 · Alt+H 胶囊</div>
       `;
 
       panel.addEventListener('click', (e) => e.stopPropagation());
+      panel.addEventListener('mousedown', (e) => e.stopPropagation());
       panel.addEventListener('keydown', (e) => e.stopPropagation());
 
       panel.querySelector('[data-act="close"]').addEventListener('click', () => this.togglePanel(false));
@@ -680,17 +695,55 @@
         });
       });
 
-      this.playerContainer.appendChild(panel);
+      host.appendChild(panel);
       this.panelEl = panel;
       this.syncPanelControls();
     }
 
-    togglePanel(force) {
+    positionPanel(anchorEl) {
+      if (!this.panelEl || !this.panelOpen) return;
+      const margin = 12;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const anchor = anchorEl || this.lastPanelAnchor || this.ctrlBtnEl || this.hudEl;
+      const panelRect = this.panelEl.getBoundingClientRect();
+      const pw = panelRect.width || 332;
+      const ph = panelRect.height || 360;
+
+      let left = vw - pw - margin;
+      let top = vh - ph - 64;
+
+      if (anchor && document.contains(anchor)) {
+        const r = anchor.getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) {
+          left = r.right - pw;
+          const spaceAbove = r.top - margin;
+          const spaceBelow = vh - r.bottom - margin;
+          if (spaceAbove >= ph + 10 || spaceAbove >= spaceBelow) {
+            top = r.top - ph - 10;
+          } else {
+            top = r.bottom + 10;
+          }
+        }
+      }
+
+      left = clamp(left, margin, Math.max(margin, vw - pw - margin));
+      top = clamp(top, margin, Math.max(margin, vh - ph - margin));
+
+      this.panelEl.style.left = `${Math.round(left)}px`;
+      this.panelEl.style.top = `${Math.round(top)}px`;
+    }
+
+    togglePanel(force, anchorEl) {
       this.ensurePanel();
       if (!this.panelEl) return;
       this.panelOpen = typeof force === 'boolean' ? force : !this.panelOpen;
+      if (anchorEl) this.lastPanelAnchor = anchorEl;
       this.panelEl.style.display = this.panelOpen ? 'block' : 'none';
-      if (this.panelOpen) this.syncPanelControls();
+      if (this.panelOpen) {
+        this.syncPanelControls();
+        this.positionPanel(anchorEl);
+      }
     }
 
     syncPanelControls() {
@@ -792,6 +845,28 @@
     // ==================== Global Events & Popup Messaging ====================
 
     bindGlobalEvents() {
+      // Reparent panel cleanly when entering/exiting fullscreen & keep clamped inside viewport
+      const onViewportChange = () => {
+        if (this.panelEl) {
+          this.ensurePanel();
+          if (this.panelOpen) this.positionPanel();
+        }
+      };
+      document.addEventListener('fullscreenchange', onViewportChange);
+      document.addEventListener('webkitfullscreenchange', onViewportChange);
+      window.addEventListener('resize', onViewportChange, { passive: true });
+      window.addEventListener('scroll', onViewportChange, { passive: true });
+
+      // Close quick panel when clicking outside it
+      document.addEventListener('mousedown', (e) => {
+        if (!this.panelOpen || !this.panelEl) return;
+        const t = e.target;
+        if (this.panelEl.contains(t)) return;
+        if (this.ctrlBtnEl && this.ctrlBtnEl.contains(t)) return;
+        if (this.hudEl && this.hudEl.contains(t)) return;
+        this.togglePanel(false);
+      }, true);
+
       // Respect Bilibili's native long-press Right-Arrow (2x/3x speed)
       window.addEventListener('keydown', (e) => {
         if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;

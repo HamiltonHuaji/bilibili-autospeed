@@ -4,7 +4,7 @@
   position: absolute;
   top: 14px;
   right: 16px;
-  z-index: 62;
+  z-index: 120;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -117,26 +117,50 @@
   background: rgba(255, 255, 255, 0.16);
 }
 
-/* In-player quick settings popover (works inside Fullscreen & Web Fullscreen) */
+/* Floating quick settings popover (mounted on body/fullscreenElement with fixed viewport clamping — never clipped!) */
 .bili-cinema-panel {
-  position: absolute;
-  right: 16px;
-  bottom: 58px;
-  z-index: 80;
-  width: 300px;
-  padding: 14px 14px 12px;
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  z-index: 2147483640;
+  width: 332px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 13px 14px 11px;
   border-radius: 12px;
-  background: rgba(18, 20, 27, 0.94);
+  background: rgba(18, 20, 27, 0.96);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.62);
   color: #eef1f7;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 12px;
   line-height: 1.45;
   text-align: left;
   box-sizing: border-box;
+}
+
+.bili-cinema-panel::-webkit-scrollbar {
+  width: 5px;
+}
+
+.bili-cinema-panel::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+
+.bc-panel-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  margin-bottom: 6px;
+}
+
+.bc-panel-grid .bc-panel-row {
+  margin-bottom: 0;
 }
 
 .bili-cinema-panel * {
@@ -302,7 +326,7 @@
   left: 50%;
   top: 22px;
   transform: translateX(-50%) translateY(-8px);
-  z-index: 85;
+  z-index: 130;
   padding: 6px 14px;
   border-radius: 999px;
   background: rgba(16, 18, 24, 0.86);

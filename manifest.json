@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BiliCinema Auto — B站电影自动调亮与智能变速",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "在B站看电影/视频时自动提亮暗部画面（适配欧美偏暗片源）并智能区分动作戏(1.0x)与文戏(1.5x–2.0x)播放速度。",
   "permissions": [
     "storage"
