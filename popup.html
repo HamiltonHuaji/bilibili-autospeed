@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BiliCinema Auto</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <img src="icon48.png" alt="icon" class="logo">
+        <div>
+          <h1>BiliCinema Auto</h1>
+          <p class="subtitle">B站电影自动调亮 · 动作/文戏智能变速</p>
+        </div>
+      </div>
+      <label class="switch" title="总开关">
+        <input type="checkbox" id="enabled">
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <section class="live-card" id="liveCard">
+      <div class="live-top">
+        <span class="live-badge" id="liveBadge">未连接到 B 站视频页</span>
+        <button type="button" id="compareBtn" class="ghost-btn" style="display:none;">原画对比</button>
+        <button type="button" id="resumeBtn" class="accent-btn" style="display:none;">恢复自动倍速</button>
+      </div>
+      <div class="live-metrics" id="liveMetrics" style="display:none;">
+        <div class="metric">
+          <span class="m-label">当前倍速</span>
+          <strong class="m-val" id="mSpeed">1.00×</strong>
+        </div>
+        <div class="metric">
+          <span class="m-label">原画亮度</span>
+          <strong class="m-val" id="mLuma">--</strong>
+        </div>
+        <div class="metric">
+          <span class="m-label">暗部 Gamma</span>
+          <strong class="m-val" id="mGamma">1.00</strong>
+        </div>
+        <div class="metric">
+          <span class="m-label">亮度增益</span>
+          <strong class="m-val" id="mBright">100%</strong>
+        </div>
+      </div>
+      <div class="score-wrap" id="scoreWrap" style="display:none;">
+        <div class="score-head">
+          <span>动作活跃度</span>
+          <span id="mScoreText">0% · 纯视觉</span>
+        </div>
+        <div class="score-bar"><div class="score-fill" id="mScoreFill"></div></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="preset-row">
+        <label for="presetSelect">场景预设</label>
+        <select id="presetSelect"></select>
+      </div>
+      <div class="toggle-grid">
+        <label class="toggle-item"><input type="checkbox" data-key="autoBrightness"><span>自动暗部提亮</span></label>
+        <label class="toggle-item"><input type="checkbox" data-key="autoSpeed"><span>动作/文戏变速</span></label>
+        <label class="toggle-item"><input type="checkbox" data-key="useAudio"><span>音频辅助识别</span></label>
+        <label class="toggle-item"><input type="checkbox" data-key="showHud"><span>播放器内胶囊</span></label>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="sec-title">画面亮度调节</h2>
+      <div class="field">
+        <label for="brightnessMode">调亮模式</label>
+        <select id="brightnessMode" data-key="brightnessMode">
+          <option value="cinema">影院暗部提亮（Gamma + 亮度，防过曝）</option>
+          <option value="native">纯亮度模式（与 B 站内置滤镜一致）</option>
+        </select>
+      </div>
+      <div class="field">
+        <div class="field-head"><span>目标参考亮度</span><strong data-val="targetLuma">84</strong></div>
+        <input type="range" min="50" max="115" step="2" data-key="targetLuma">
+      </div>
+      <div class="field">
+        <div class="field-head"><span>暗部提亮强度</span><strong data-val="brightnessStrength">100%</strong></div>
+        <input type="range" min="0.4" max="1.5" step="0.05" data-key="brightnessStrength">
+      </div>
+      <div class="field">
+        <div class="field-head"><span>最大 Gamma（暗部拉升）</span><strong data-val="maxGamma">1.65</strong></div>
+        <input type="range" min="1.1" max="2.0" step="0.05" data-key="maxGamma">
+      </div>
+      <div class="field">
+        <div class="field-head"><span>最大线性亮度</span><strong data-val="maxBrightness">145%</strong></div>
+        <input type="range" min="1.0" max="1.8" step="0.05" data-key="maxBrightness">
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="sec-title">智能倍速规则</h2>
+      <div class="field">
+        <div class="field-head"><span>文戏倍速</span><strong data-val="dialogueSpeed">1.65×</strong></div>
+        <input type="range" min="1.2" max="2.5" step="0.05" data-key="dialogueSpeed">
+      </div>
+      <div class="field">
+        <div class="field-head"><span>动作戏倍速</span><strong data-val="actionSpeed">1.00×</strong></div>
+        <input type="range" min="0.75" max="1.25" step="0.05" data-key="actionSpeed">
+      </div>
+      <div class="field">
+        <label for="sensitivity">动作判定灵敏度</label>
+        <select id="sensitivity" data-key="sensitivity">
+          <option value="low">低（更稳，只在激烈打斗/爆炸降速）</option>
+          <option value="normal">标准（基于《雷1》实测校准）</option>
+          <option value="high">高（更敏感，轻微打斗/追逐即降速）</option>
+        </select>
+      </div>
+      <div class="field">
+        <div class="field-head"><span>退出动作延迟（防打斗停顿误加速）</span><strong data-val="calmHoldSec">5.5s</strong></div>
+        <input type="range" min="2.0" max="10.0" step="0.5" data-key="calmHoldSec">
+      </div>
+      <label class="toggle-item inline"><input type="checkbox" data-key="smoothSpeedRamp"><span>平滑变速过渡（避免音频骤变）</span></label>
+    </section>
+
+    <footer class="footer">
+      <span>快捷键：Alt+A 开关 · Alt+C 原画对比 · Alt+H 胶囊</span>
+      <button type="button" id="resetBtn" class="link-btn">恢复默认</button>
+    </footer>
+  </div>
+
+  <script src="engine.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
